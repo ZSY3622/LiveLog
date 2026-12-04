@@ -26,22 +26,22 @@ window.CONCERT_DATA = [
     "poster": "public/concert/2026-11-21/poster.png",
     "media": [
       {
-        "name": "IMG_2889.HEIC",
-        "original": "public/concert/2026-11-21/live/IMG_2889.HEIC",
+        "name": "IMG_2889/IMG_2889.HEIC",
+        "original": "public/concert/2026-11-21/live/IMG_2889/IMG_2889.HEIC",
         "kind": "photo",
-        "image": "public/concert/2026-11-21/live/_web/IMG_2889.jpg"
+        "image": "public/concert/2026-11-21/live/IMG_2889/_web/IMG_2889.jpg"
       },
       {
-        "name": "IMG_2902.HEIC",
-        "original": "public/concert/2026-11-21/live/IMG_2902.HEIC",
+        "name": "IMG_2902/IMG_2902.HEIC",
+        "original": "public/concert/2026-11-21/live/IMG_2902/IMG_2902.HEIC",
         "kind": "photo",
-        "image": "public/concert/2026-11-21/live/_web/IMG_2902.jpg"
+        "image": "public/concert/2026-11-21/live/IMG_2902/_web/IMG_2902.jpg"
       },
       {
-        "name": "IMG_2938.HEIC",
-        "original": "public/concert/2026-11-21/live/IMG_2938.HEIC",
+        "name": "IMG_2938/IMG_2938.HEIC",
+        "original": "public/concert/2026-11-21/live/IMG_2938/IMG_2938.HEIC",
         "kind": "photo",
-        "image": "public/concert/2026-11-21/live/_web/IMG_2938.jpg"
+        "image": "public/concert/2026-11-21/live/IMG_2938/_web/IMG_2938.jpg"
       }
     ]
   },
