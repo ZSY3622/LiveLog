@@ -10,6 +10,19 @@ try {
  data=[...defaults.filter(r=>!deleted.includes(r.id)),...custom.filter(r=>!defaults.some(d=>d.id===r.id))];
 } catch {data=defaults.map(r=>({...r}));}
 const $=id=>document.getElementById(id);
+const localPhotoPicker=$('localConcertFiles');
+function localPhotoAction(buttonId){
+ if(!('webkitdirectory' in localPhotoPicker))return;
+ return () => {$(buttonId).hidden=false};
+}
+document.querySelectorAll('[data-local-concert-files]').forEach(button=>{
+ button.addEventListener('click',()=>localPhotoPicker.click());
+});
+localPhotoPicker.addEventListener('change',()=>{
+ const selected=window.setLocalConcertPhotos(localPhotoPicker.files);
+ localPhotoPicker.value='';
+ if(!selected)toast('请选择包含日期子文件夹的 public/concert 素材目录。');
+});
 const safe=str=>String(str??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const imageURL = val => {if(!val)return '';try{const u=new URL(val,document.baseURI);return ['https:','http:','file:'].includes(u.protocol)?u.href:''}catch{return ''}};
 const year=r=>(r.date||'').slice(0,4);
@@ -36,7 +49,7 @@ const imgDiv=(r,priority=false,scene=false)=>{
  const el=document.createElement('div');el.className='picture';
  if(scene&&r.media?.[0]?.kind==='live'){
   const item=r.media[0];
-  galleryLivePhotos.push(window.mountConcertLivePhoto({host:el,imageSrc:imageURL(item.image),videoSrc:imageURL(item.video),alt:`${r.artist} · ${r.title}现场照片`,preview:true}));
+  galleryLivePhotos.push(window.mountConcertLivePhoto({host:el,imageSrc:imageURL(item.image),videoSrc:imageURL(item.video),alt:`${r.artist} · ${r.title}现场照片`,preview:true,onLocalFilesNeeded:localPhotoAction('galleryLocalPhotos')}));
   return el;
  }
  const src=imageURL(scene?(r.media?.[0]?.image||r.poster||r.imageUrl):(r.poster||r.imageUrl));
@@ -245,11 +258,13 @@ function closeModal(el){if(el.id==='photoModal')releasePhoto();if(el.id==='detai
 let albumRecord=null, photoIndex=0, activeLivePhoto=null;
 function releasePhoto(){
  activeLivePhoto?.destroy();activeLivePhoto=null;
+ $('viewerLocalPhotos').hidden=true;
  $('photoMedia').querySelectorAll('video').forEach(video=>{video.pause();video.removeAttribute('src');video.load()});
  $('photoMedia').replaceChildren();$('photoPanelPlayback')?.remove();
 }
 function renderConcertDetail(r){
  releaseLivePhotos(albumLivePhotos);
+ $('albumLocalPhotos').hidden=true;
  const facts=$('detailFacts');facts.replaceChildren();
  for(const [label,value] of [['状态',upcoming(r)?'待赴现场':'已看现场'],['座位',r.seat||'未记录'],['票价',r.price?'¥ '+r.price:'未记录'],['日期',displayDate(r.date)]]){
   const item=document.createElement('div'), dt=document.createElement('dt'), dd=document.createElement('dd');
@@ -264,7 +279,7 @@ function renderConcertDetail(r){
   button.setAttribute('aria-label',`查看第 ${index+1} 张现场${item.kind==='live'?' Live Photo':item.kind==='video'?'视频':'照片'}`);
   if(item.kind==='live'){
    const preview=document.createElement('div');preview.className='album-live-preview';button.append(preview);
-   albumLivePhotos.push(window.mountConcertLivePhoto({host:preview,imageSrc:imageURL(item.image),videoSrc:imageURL(item.video),alt:`${r.artist}现场 ${index+1}`,preview:true}));
+   albumLivePhotos.push(window.mountConcertLivePhoto({host:preview,imageSrc:imageURL(item.image),videoSrc:imageURL(item.video),alt:`${r.artist}现场 ${index+1}`,preview:true,onLocalFilesNeeded:localPhotoAction('albumLocalPhotos')}));
   }else{
    const img=document.createElement('img');img.src=imageURL(item.image||r.poster);img.alt=`${r.artist} ${displayDate(r.date)} 现场 ${index+1}`;img.loading='lazy';
    img.addEventListener('error',()=>{img.remove();button.textContent='照片暂时无法显示'});button.append(img);
@@ -281,6 +296,7 @@ function renderPhoto(){
  if(item.kind==='live'){
   $('photoStatus').textContent='正在读取原始 HEIC 照片…';
   activeLivePhoto=window.mountConcertLivePhoto({host:box,imageSrc:imageURL(item.image),videoSrc:imageURL(item.video),alt:`${albumRecord.artist}实况照片 ${photoIndex+1}`,
+   onLocalFilesNeeded:localPhotoAction('viewerLocalPhotos'),
    onStatus:message=>{$('photoStatus').textContent=message}
   });
   return;

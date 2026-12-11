@@ -16,8 +16,8 @@ class Element extends EventTarget {
  pause(){this.paused=true}
  load(){this.loaded=true}
 }
-function setup({preview=false,reduced=false,protocol='https:',imageSrc='https://local/IMG.HEIC'}={}){
- const revoked=[],statuses=[],states=[];
+function setup({preview=false,reduced=false,protocol='https:',imageSrc='https://local/IMG.HEIC',onLocalFilesNeeded}={}){
+ const revoked=[],created=[],statuses=[],states=[];
  class UpstreamPlayer {
   constructor(host,options){this.container=host;this.options=options;this.isMuted=options.mute;this.observer={disconnect:()=>this.disconnected=true}}
   init(){this.render();this.bindEvents()}
@@ -26,17 +26,21 @@ function setup({preview=false,reduced=false,protocol='https:',imageSrc='https://
   async handleStart(){this.upstreamStarts=(this.upstreamStarts||0)+1;await this.elements.video.play();this.elements.wrapper.classList.add('zoom')}
   handleStop(){this.elements.video.pause();this.elements.wrapper.classList.remove('zoom')}
   showWarning(text){this.warning=text}
+  markImageSettled(){this.imageSettled=true}
   trackLoad(promise){return promise}
   decodeHeic(){this.decodes=(this.decodes||0)+1;return Promise.resolve({decoded:true})}
   loadAndroidLivePhoto(src){this.fallbackSources=(this.fallbackSources||[]).concat(src)}
  }
- const window=new Element(),document=new Element();document.baseURI='https://local/index.html';window.LivePhoto={Player:UpstreamPlayer};window.matchMedia=()=>({matches:reduced});window.location={protocol};
- class TestURL extends URL {static revokeObjectURL(url){revoked.push(url)}}
- const context=vm.createContext({window,document,AbortController,URL:TestURL});
+ const window=new Element(),document=new Element();document.baseURI=protocol==='file:'?'file:///local/index.html':'https://local/index.html';window.LivePhoto={Player:UpstreamPlayer};window.matchMedia=()=>({matches:reduced});window.location={protocol};
+ class TestURL extends URL {
+  static createObjectURL(blob){created.push(blob);return 'blob:decoded-photo'}
+  static revokeObjectURL(url){revoked.push(url)}
+ }
+ const context=vm.createContext({window,document,AbortController,Event,URL:TestURL});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../live-photo.js'),'utf8'),context);
- const player=window.mountConcertLivePhoto({host:new Element(),imageSrc,videoSrc:'https://local/IMG.MOV',alt:'<title>',preview,onStatus:x=>statuses.push(x),onState:x=>states.push(x)});
+ const player=window.mountConcertLivePhoto({host:new Element(),imageSrc,videoSrc:'https://local/IMG.MOV',alt:'<title>',preview,onLocalFilesNeeded,onStatus:x=>statuses.push(x),onState:x=>states.push(x)});
  player.init();
- return {player,window,document,revoked,statuses,states};
+ return {player,window,document,revoked,created,statuses,states};
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -95,6 +99,32 @@ test('unsupported file HEIC gives actionable instructions without a blocked fetc
  const src='file:///concert/IMG.heif', {player,statuses}=setup({imageSrc:src});
  player.loadAndroidLivePhoto(src);player.elements.image.dispatchEvent(new Event('error'));
  assert.equal(player.fallbackSources,undefined);assert.match(statuses.at(-1),/Safari 17.*本地页面/);
+});
+test('Chrome decodes a selected local HEIC with spaces without loading the MOV',async()=>{
+ const src='file:///local/public/concert/2026-12-06/live/1/FullSizeRender%20(1).HEIC';
+ let requested=0;
+ const {player,window,revoked,statuses}=setup({protocol:'file:',imageSrc:src,preview:true,onLocalFilesNeeded:()=>requested++});
+ player.loadAndroidLivePhoto(src);player.elements.image.dispatchEvent(new Event('error'));
+ assert.equal(requested,1);assert.match(statuses.at(-1),/public\/concert/);
+ assert.equal(window.setLocalConcertPhotos([{webkitRelativePath:'wrong/IMG.HEIC'}]),false);
+ const file={webkitRelativePath:'concert/2026-12-06/live/1/FullSizeRender (1).HEIC',arrayBuffer:async()=>new ArrayBuffer(1)};
+ assert.equal(window.setLocalConcertPhotos([file]),true);
+ await settle();
+ assert.equal(player.decodes,1);assert.equal(player.elements.image.src,'blob:decoded-photo');
+ assert.equal(player.elements.video.getAttribute('src'),null);assert.equal(player.fallbackSources,undefined);
+ player.destroy();assert.deepEqual(revoked,['blob:decoded-photo']);
+});
+test('closing a viewer during local HEIC decoding does not create a new blob URL',async()=>{
+ const src='file:///local/public/concert/2026-12-06/live/IMG.HEIF';
+ const {player,window,created}=setup({protocol:'file:',imageSrc:src,onLocalFilesNeeded:()=>{}});
+ let finishDecode;
+ player.decodeHeic=()=>new Promise(resolve=>{finishDecode=resolve});
+ player.loadAndroidLivePhoto(src);player.elements.image.dispatchEvent(new Event('error'));
+ window.setLocalConcertPhotos([{webkitRelativePath:'concert/2026-12-06/live/IMG.HEIF',arrayBuffer:async()=>new ArrayBuffer(1)}]);
+ await settle();
+ player.destroy();finishDecode({decoded:true});await settle();
+ assert.deepEqual(created,[]);
+ assert.equal(player.elements.image.getAttribute('src'),null);
 });
 test('closing during native loading removes callbacks and never starts a fallback',()=>{
  const {player,statuses}=setup();player.loadAndroidLivePhoto(player.options.imageSrc);player.destroy();

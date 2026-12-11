@@ -2,7 +2,7 @@
 window.CONCERT_DATA = [
   {
     "date": "2026-12-06",
-    "seat": "",
+    "seat": "内场五区 19排37号",
     "price": "",
     "note": "",
     "artist": "孙燕姿",
@@ -11,7 +11,30 @@ window.CONCERT_DATA = [
     "venue": "广东省奥林匹克体育中心体育场",
     "id": "concert-2026-12-06",
     "poster": "public/concert/2026-12-06/poster.jpeg",
-    "media": []
+    "media": [
+      {
+        "name": "1/FullSizeRender (1).HEIC",
+        "original": "public/concert/2026-12-06/live/1/FullSizeRender (1).HEIC",
+        "kind": "live",
+        "image": "public/concert/2026-12-06/live/1/FullSizeRender (1).HEIC",
+        "video": "public/concert/2026-12-06/live/1/FullSizeRender (1).mov",
+        "videoOriginal": "public/concert/2026-12-06/live/1/FullSizeRender (1).mov"
+      },
+      {
+        "name": "2/IMG_1138.HEIC",
+        "original": "public/concert/2026-12-06/live/2/IMG_1138.HEIC",
+        "kind": "live",
+        "image": "public/concert/2026-12-06/live/2/IMG_1138.HEIC",
+        "video": "public/concert/2026-12-06/live/2/IMG_1138.mov",
+        "videoOriginal": "public/concert/2026-12-06/live/2/IMG_1138.mov"
+      },
+      {
+        "name": "3/3D177706-23B2-4A2E-8CAC-E2A6114C2109.JPEG",
+        "original": "public/concert/2026-12-06/live/3/3D177706-23B2-4A2E-8CAC-E2A6114C2109.JPEG",
+        "kind": "photo",
+        "image": "public/concert/2026-12-06/live/3/3D177706-23B2-4A2E-8CAC-E2A6114C2109.JPEG"
+      }
+    ]
   },
   {
     "date": "2026-11-21",

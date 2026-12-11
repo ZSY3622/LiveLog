@@ -2,11 +2,14 @@
 (() => {
  'use strict';
  const decodedPhotos=new Map();
+ const localPhotos=new Map();
+ const localPhotosChanged='livelog-local-photos-changed';
  const escapeHTML=value=>String(value||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  class ConcertLivePhoto extends window.LivePhoto.Player {
-  constructor(host,{imageSrc,videoSrc,alt,preview=false,onStatus=()=>{},onState=()=>{}}){
+  constructor(host,{imageSrc,videoSrc,alt,preview=false,onStatus=()=>{},onState=()=>{},onLocalFilesNeeded}){
    super(host,{imageSrc,videoSrc,alt:escapeHTML(alt),mute:preview});
    this.preview=preview;this.onStatus=onStatus;this.onState=onState;
+   this.onLocalFilesNeeded=onLocalFilesNeeded;
    this.disposed=false;this.wantsPlayback=false;this.generation=0;
    this.events=new AbortController();
    this.container.classList.add('thun-live-host');
@@ -33,7 +36,8 @@
     this.nativeImagePending=false;cleanup();
     if(this.disposed)return;
     if(new URL(src,document.baseURI).protocol==='file:'){
-     this.onStatus('此浏览器无法直接显示本地 HEIC，请用 Safari 17 或更新版本打开本地页面。');
+     if(this.onLocalFilesNeeded)this.loadLocalHeic(src);
+     else this.onStatus('此浏览器无法直接显示本地 HEIC，请用 Safari 17 或更新版本打开本地页面。');
      return;
     }
     // Keep the upstream decoder for browsers without native HEIC support.
@@ -47,8 +51,35 @@
    this.cancelNativeImage=cleanup;
    image.src=src;
   }
-  async decodeHeic(buffer){
-   const key=this.options.imageSrc;
+  loadLocalHeic(src){
+   const load=()=>{
+    const file=localPhotos.get(src);
+    if(!file){
+     this.onLocalFilesNeeded();
+     this.onStatus('请选择项目的 public/concert 文件夹，读取本地实况照片。');
+     return;
+    }
+    document.removeEventListener(localPhotosChanged,load);
+    const {image,wrapper}=this.elements;
+    image.removeAttribute('src');this.imageSettled=false;this.isFinished=false;
+    wrapper.classList.add('loading');
+    this.onStatus('正在解码原始 HEIC 照片…');
+    const pending=file.arrayBuffer().then(buffer=>{
+     if(!this.disposed)return this.decodeHeic(buffer,file);
+    }).then(blob=>{
+     if(!this.disposed)image.src=URL.createObjectURL(blob);
+    }).catch(()=>{
+     if(this.disposed)return;
+     this.markImageSettled();
+     document.addEventListener(localPhotosChanged,load,{signal:this.events.signal});
+     this.onLocalFilesNeeded();
+    });
+    void this.trackLoad(pending);
+   };
+   document.addEventListener(localPhotosChanged,load,{signal:this.events.signal});
+   load();
+  }
+  async decodeHeic(buffer,key=this.options.imageSrc){
    if(!decodedPhotos.has(key)){
     const pending=super.decodeHeic(buffer);
     decodedPhotos.set(key,pending);
@@ -69,7 +100,9 @@
   reportImageFailure(){
    if(this.disposed)return;
    const message=window.location?.protocol==='file:'
-    ?'本地实况照片加载失败，请检查原片和路径，或用 Safari 17 或更新版本打开页面。'
+    ?this.onLocalFilesNeeded
+     ?'本地实况照片加载失败，请检查原片或重新选择素材文件夹。'
+     :'本地实况照片加载失败，请检查原片和路径，或用 Safari 17 或更新版本打开页面。'
     :'原始照片加载失败，请检查 HEIC 文件和资源路径。';
    if(!this.preview)this.showWarning(message);
    this.onStatus(message);
@@ -165,4 +198,17 @@
   }
  }
  window.mountConcertLivePhoto=(options)=>new ConcertLivePhoto(options.host,options);
+ window.setLocalConcertPhotos=files=>{
+  if(window.location.protocol!=='file:')return false;
+  const photos=new Map();
+  for(const file of files){
+   if(!/^concert\/\d{4}-\d{2}-\d{2}\/live\/.+\.(heic|heif)$/i.test(file.webkitRelativePath))continue;
+   const relativePath=file.webkitRelativePath.split('/').map(encodeURIComponent).join('/');
+   photos.set(new URL(`public/${relativePath}`,document.baseURI).href,file);
+  }
+  if(!photos.size)return false;
+  for(const [src,file] of photos)localPhotos.set(src,file);
+  document.dispatchEvent(new Event(localPhotosChanged));
+  return true;
+ };
 })();
