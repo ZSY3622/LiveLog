@@ -2,13 +2,13 @@
 window.CONCERT_DATA = [
   {
     "date": "2026-12-06",
-    "seat": "内场五区 19排37号",
-    "price": "",
-    "note": "",
-    "artist": "孙燕姿",
     "title": "就在日落以后",
+    "artist": "孙燕姿",
     "city": "广州",
     "venue": "广东省奥林匹克体育中心体育场",
+    "seat": "内场五区 19排37号",
+    "price": "1380",
+    "note": "",
     "id": "concert-2026-12-06",
     "poster": "public/concert/2026-12-06/poster.jpeg",
     "media": [
