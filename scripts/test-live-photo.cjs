@@ -16,7 +16,7 @@ class Element extends EventTarget {
  pause(){this.paused=true}
  load(){this.loaded=true}
 }
-function setup({preview=false,reduced=false,protocol='https:',imageSrc='https://local/IMG.HEIC',onLocalFilesNeeded}={}){
+function setup({preview=false,reduced=false,protocol='https:',imageSrc='https://local/IMG.HEIC',onLocalFilesNeeded,onImageReady}={}){
  const revoked=[],created=[],statuses=[],states=[];
  class UpstreamPlayer {
   constructor(host,options){this.container=host;this.options=options;this.isMuted=options.mute;this.observer={disconnect:()=>this.disconnected=true}}
@@ -38,7 +38,7 @@ function setup({preview=false,reduced=false,protocol='https:',imageSrc='https://
  }
  const context=vm.createContext({window,document,AbortController,Event,URL:TestURL});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../live-photo.js'),'utf8'),context);
- const player=window.mountConcertLivePhoto({host:new Element(),imageSrc,videoSrc:'https://local/IMG.MOV',alt:'<title>',preview,onLocalFilesNeeded,onStatus:x=>statuses.push(x),onState:x=>states.push(x)});
+ const player=window.mountConcertLivePhoto({host:new Element(),imageSrc,videoSrc:'https://local/IMG.MOV',alt:'<title>',preview,onLocalFilesNeeded,onImageReady,onStatus:x=>statuses.push(x),onState:x=>states.push(x)});
  player.init();
  return {player,window,document,revoked,created,statuses,states};
 }
@@ -47,6 +47,18 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
 test('uses upstream renderer with original HEIC/MOV and escaped metadata',()=>{
  const {player}=setup();assert.equal(player.renderedByUpstream,true);
  assert.equal(player.options.imageSrc,'https://local/IMG.HEIC');assert.equal(player.options.videoSrc,'https://local/IMG.MOV');assert.equal(player.options.alt,'&lt;title&gt;');
+});
+test('preview keeps poster until the photo loads and only shares its URL while mounted',()=>{
+ const ready=[];
+ const {player}=setup({preview:true,onImageReady:src=>ready.push(src)});
+ const {image}=player.elements;
+ image.dispatchEvent(new Event('error'));
+ assert.equal(player.container.classList.contains('live-ready'),false);
+ image.src='blob:still';image.dispatchEvent(new Event('load'));
+ assert.equal(player.container.classList.contains('live-ready'),true);
+ player.destroy();image.dispatchEvent(new Event('load'));
+ assert.equal(player.container.classList.contains('live-ready'),false);
+ assert.deepEqual(ready,['blob:still']);
 });
 test('thumbnail previews do not load or play MOV',async()=>{
  const {player}=setup({preview:true});assert.equal(player.elements.video.getAttribute('src'),null);

@@ -21,6 +21,7 @@
     let initialized = false;
     let destroyed = false;
     let suspended = false;
+    let autoplayAllowed = true;
     let visible = false;
     let failed = false;
     let intent = autoplay ? 'auto' : 'paused';
@@ -53,7 +54,8 @@
       notify('failed');
     }
     function canRun() {
-      return !destroyed && !failed && visible && !suspended && !document.hidden && (intent === 'playing' || (intent === 'auto' && !reducedMotion.matches));
+      return !destroyed && !failed && visible && !suspended && !document.hidden &&
+        (intent === 'playing' || (intent === 'auto' && autoplayAllowed && !reducedMotion.matches));
     }
     function watchLoading() {
       clearTimeouts();
@@ -179,6 +181,12 @@
 
     return {
       toggle,
+      // A visible featured cover takes priority over automatic card playback only.
+      setAutoplayAllowed(value) {
+        if (autoplayAllowed === value) return;
+        autoplayAllowed = value;
+        if (intent === 'auto') refresh();
+      },
       setSuspended(value) { suspended = Boolean(value); refresh(); },
       destroy() {
         if (destroyed) return;

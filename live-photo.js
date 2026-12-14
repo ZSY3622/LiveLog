@@ -6,10 +6,11 @@
  const localPhotosChanged='livelog-local-photos-changed';
  const escapeHTML=value=>String(value||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  class ConcertLivePhoto extends window.LivePhoto.Player {
-  constructor(host,{imageSrc,videoSrc,alt,preview=false,onStatus=()=>{},onState=()=>{},onLocalFilesNeeded}){
+  constructor(host,{imageSrc,videoSrc,alt,preview=false,onStatus=()=>{},onState=()=>{},onLocalFilesNeeded,onImageReady}){
    super(host,{imageSrc,videoSrc,alt:escapeHTML(alt),mute:preview});
    this.preview=preview;this.onStatus=onStatus;this.onState=onState;
    this.onLocalFilesNeeded=onLocalFilesNeeded;
+   this.onImageReady=onImageReady;
    this.disposed=false;this.wantsPlayback=false;this.generation=0;
    this.events=new AbortController();
    this.container.classList.add('thun-live-host');
@@ -110,7 +111,13 @@
   bindEvents(){
    super.bindEvents();
    const listen=(target,name,handler)=>target.addEventListener(name,handler,{signal:this.events.signal});
-   listen(this.elements.image,'load',()=>{this.positionControls();if(!this.disposed)this.onStatus('悬停或按住照片左上角的 LIVE 图标播放，点击声音图标切换声音。')});
+   listen(this.elements.image,'load',()=>{
+    if(this.disposed)return;
+    this.container.classList.add('live-ready');
+    this.onImageReady?.(this.elements.image.src);
+    this.positionControls();
+    this.onStatus('悬停或按住照片左上角的 LIVE 图标播放，点击声音图标切换声音。');
+   });
    listen(this.elements.image,'error',()=>{if(!this.nativeImagePending)this.reportImageFailure()});
    if(this.preview)return;
    const {icon,volumeControl,video}=this.elements;
@@ -194,7 +201,7 @@
    this.disposed=true;this.handleStop();this.observer?.disconnect();this.layoutObserver?.disconnect();this.events.abort();
    this.cancelNativeImage?.();
    this.releaseMedia();this.container.replaceChildren();
-   this.container.classList.remove('thun-live-host','thun-live-preview');
+   this.container.classList.remove('thun-live-host','thun-live-preview','live-ready');
   }
  }
  window.mountConcertLivePhoto=(options)=>new ConcertLivePhoto(options.host,options);

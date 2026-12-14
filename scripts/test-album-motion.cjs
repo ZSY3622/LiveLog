@@ -127,6 +127,25 @@ test('leaving view, opening a modal, and backgrounding release the active stream
   assert.equal(instances[2].destroyed, true);
 });
 
+test('featured playback pauses automatic cards but respects manual playback and pause', t => {
+  const { observer, player, instances } = setup(t);
+  player.setAutoplayAllowed(false);
+  observer.show(true);
+  assert.equal(instances.length, 0);
+  player.setAutoplayAllowed(true);
+  assert.equal(instances.length, 1);
+  player.setAutoplayAllowed(false);
+  assert.equal(instances[0].destroyed, true);
+  player.toggle();
+  assert.equal(instances.length, 2);
+  player.setAutoplayAllowed(true);
+  player.setAutoplayAllowed(false);
+  assert.equal(instances[1].destroyed, undefined);
+  player.toggle();
+  player.setAutoplayAllowed(true);
+  assert.equal(instances.length, 2);
+});
+
 test('fatal stream failures keep the static cover and allow an explicit retry', t => {
   const { observer, host, player, instances, Hls } = setup(t);
   observer.show(true);

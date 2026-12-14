@@ -18,10 +18,10 @@ class Element extends EventTarget {
  contains(element){return element===this||this.children.some(child=>child.contains(element))}
  querySelectorAll(selector){return this.children.flatMap(child=>[...(selector==='img'&&child.tagName==='IMG'?[child]:[]),...child.querySelectorAll(selector)])}
 }
-function setup({count=3,reduced=false}={}){
+function setup({count=3,reduced=false,startDelay=0}={}){
  const document=new EventTarget();document.hidden=false;document.createElement=()=>new Element();
  const motion=new EventTarget();motion.matches=reduced;
- const timers=new Map();let serial=0,observer,paused=false;
+ const timers=new Map(),delays=[];let serial=0,observer,paused=false;
  const window={matchMedia:()=>motion,IntersectionObserver:class {}};
  class Observer {
   constructor(callback){this.callback=callback;observer=this}
@@ -29,11 +29,11 @@ function setup({count=3,reduced=false}={}){
   disconnect(){this.disconnected=true}
  }
  const context={window,document,AbortController,IntersectionObserver:Observer,
-  setTimeout:fn=>{timers.set(++serial,fn);return serial},clearTimeout:id=>timers.delete(id)};
+  setTimeout:(fn,delay)=>{delays.push(delay);timers.set(++serial,fn);return serial},clearTimeout:id=>timers.delete(id)};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../gallery-slideshow.js'),'utf8'),context);
  const card=new Element(),host=new Element();card.className='memory-card';card.append(host);
  const created=[],changes=[];
- const controller=window.mountMemorySlideshow({host,count,isPaused:()=>paused,onChange:index=>changes.push(index),createSlide:index=>{
+ const controller=window.mountMemorySlideshow({host,count,startDelay,isPaused:()=>paused,onChange:index=>changes.push(index),createSlide:index=>{
   created.push(index);const image=new Element();image.tagName='IMG';image.complete=false;image.naturalWidth=0;return image;
  }});
  const visible=value=>observer.callback([{isIntersecting:value}]);
@@ -49,7 +49,7 @@ function setup({count=3,reduced=false}={}){
  const tick=()=>{assert.equal(timers.size,1);const [id,fn]=timers.entries().next().value;timers.delete(id);fn()};
  const active=()=>created.filter((index,i)=>host.children[i].classList.contains('is-active'));
  const fire=(target,type,properties={})=>{const event=new Event(type);Object.assign(event,properties);target.dispatchEvent(event)};
- return {host,card,motion,document,timers,created,changes,controller,visible,ready,cached,tick,active,fire,
+ return {host,card,motion,document,timers,delays,created,changes,controller,visible,ready,cached,tick,active,fire,
   pause(value){paused=value;controller.refresh()},observer:()=>observer};
 }
 
@@ -59,6 +59,12 @@ test('preloads the next photo only when visible, then rotates and wraps',()=>{
  s.tick();assert.deepEqual(s.active(),[1]);assert.deepEqual(s.created,[0,1,2]);
  s.ready(2);s.tick();assert.deepEqual(s.active(),[2]);s.tick();assert.deepEqual(s.active(),[0]);
  assert.deepEqual(s.changes,[0,1,2,0]);
+});
+test('stagger applies once per entry and keeps a five-second interval',()=>{
+ const s=setup({startDelay:2500});s.visible(true);s.ready(1);s.tick();s.ready(2);s.tick();
+ s.document.hidden=true;s.fire(s.document,'visibilitychange');
+ s.document.hidden=false;s.fire(s.document,'visibilitychange');
+ assert.deepEqual(s.delays,[7500,5000,5000,7500]);
 });
 test('retains the current image while loading and skips an unavailable photo',()=>{
  const s=setup();s.visible(true);s.ready(0);s.tick();assert.deepEqual(s.active(),[0]);

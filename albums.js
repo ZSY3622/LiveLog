@@ -42,11 +42,12 @@
   let toastTimer;
   let featuredRecord;
   let featuredMotion = null;
+  let featuredPlaying = false;
   let detailRecord = null;
   let detailMotion = null;
   const cardMotionPlayers = [];
 
-  function motionControl(host, record, button, status) {
+  function motionControl(host, record, button, status, onActivity) {
     if (typeof window.mountAlbumMotionCover !== 'function') {
       button.hidden = true;
       if (status) status.textContent = '动态封面暂不可用，已显示静态封面';
@@ -56,6 +57,7 @@
       host, src: record.motionUrl, localVideo: record.localVideo,
       onState: ({ state, message }) => {
         const active = state === 'playing' || state === 'loading';
+        onActivity?.(active);
         const failed = state === 'failed';
         const action = active ? '暂停' : failed ? '重试' : '播放';
         button.textContent = active ? 'Ⅱ' : failed ? '↻' : '▶︎';
@@ -70,8 +72,9 @@
     return player;
   }
   function suspendBackgroundMotion(suspended) {
-    featuredMotion?.setSuspended(suspended);
+    if (!suspended) featuredMotion?.setSuspended(false);
     cardMotionPlayers.forEach(player => player.setSuspended(suspended));
+    if (suspended) featuredMotion?.setSuspended(true);
   }
 
   function renderCover(host, record, eager = false) {
@@ -129,6 +132,7 @@
     featuredRecord = record;
     featuredMotion?.destroy();
     featuredMotion = null;
+    featuredPlaying = false;
     const button = $('featuredAlbum');
     button.hidden = false;
     button.setAttribute('aria-label', `查看《${record.title}》专辑详情`);
@@ -144,7 +148,10 @@
     const motionToggle = $('featuredMotionToggle');
     motionToggle.hidden = !record.motionUrl;
     if (!motionToggle.hidden) {
-      featuredMotion = motionControl($('featuredCover'), record, motionToggle, $('featuredMotionStatus'));
+      featuredMotion = motionControl($('featuredCover'), record, motionToggle, $('featuredMotionStatus'), active => {
+        featuredPlaying = active;
+        cardMotionPlayers.forEach(player => player.setAutoplayAllowed(!active));
+      });
     } else {
       $('featuredMotionStatus').textContent = '';
     }
@@ -158,11 +165,17 @@
   }
 
   function updateStats() {
+    const vinyls = records.filter(record => record.format === 'vinyl').length;
+    const cds = records.filter(record => record.format === 'cd').length;
+    const artists = new Set(records.map(record => normalize(record.artist)).filter(Boolean)).size;
     $('albumCount').textContent = pad(records.length);
-    $('vinylCount').textContent = pad(records.filter(record => record.format === 'vinyl').length);
-    $('cdCount').textContent = pad(records.filter(record => record.format === 'cd').length);
-    $('artistCount').textContent = pad(new Set(records.map(record => normalize(record.artist)).filter(Boolean)).size);
+    $('vinylCount').textContent = pad(vinyls);
+    $('cdCount').textContent = pad(cds);
+    $('artistCount').textContent = pad(artists);
+    $('shelfSummary').textContent = `${records.length} 张专辑` + (artists ? `，来自 ${artists} 位音乐人` : '');
     $('allFilterCount').textContent = records.length;
+    $('vinylFilterCount').textContent = vinyls;
+    $('cdFilterCount').textContent = cds;
     renderTotalSpending();
   }
 
@@ -212,9 +225,7 @@
       const title = create('h3', '', record.title);
       title.title = record.title;
       const artist = create('span', 'card-artist');
-      const arrow = create('span', 'card-arrow', '↗');
-      arrow.setAttribute('aria-hidden', 'true');
-      artist.append(create('span', 'artist-name', record.artist || '未记录'), arrow);
+      artist.textContent = record.artist || '未记录';
       button.append(cover, format, title, artist);
       button.addEventListener('click', () => showDetail(record, button));
       card.append(button);
@@ -224,7 +235,10 @@
         toggle.setAttribute('aria-pressed', 'false');
         card.append(toggle);
         const player = motionControl(cover, record, toggle);
-        if (player) cardMotionPlayers.push(player);
+        if (player) {
+          player.setAutoplayAllowed(!featuredPlaying);
+          cardMotionPlayers.push(player);
+        }
       }
       fragment.append(card);
     });
@@ -254,6 +268,8 @@
     renderDetail(record);
     openDialog($('detailDialog'), opener);
   }
+
+  $('showStats').addEventListener('click', () => openDialog($('statsDialog'), $('showStats')));
 
   function renderDetail(record) {
     detailRecord = record;
@@ -764,8 +780,7 @@
   document.addEventListener('click', event => { if (!navigation.contains(event.target) && !menu.contains(event.target)) closeNavigation(); });
 
   window.addEventListener('pagehide', () => {
-    featuredMotion?.setSuspended(true);
-    cardMotionPlayers.forEach(player => player.setSuspended(true));
+    suspendBackgroundMotion(true);
     detailMotion?.setSuspended(true);
     coverPreviewPlayers.forEach(player => player.setSuspended(true));
   });

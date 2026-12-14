@@ -19,9 +19,14 @@ document.querySelectorAll('[data-local-concert-files]').forEach(button=>{
  button.addEventListener('click',()=>localPhotoPicker.click());
 });
 localPhotoPicker.addEventListener('change',()=>{
+ const prompts=document.querySelectorAll('[data-local-concert-files]:not([hidden])');
+ prompts.forEach(button=>{button.hidden=true});
  const selected=window.setLocalConcertPhotos(localPhotoPicker.files);
  localPhotoPicker.value='';
- if(!selected)toast('请选择包含日期子文件夹的 public/concert 素材目录。');
+ if(!selected){
+  prompts.forEach(button=>{button.hidden=false});
+  toast('请选择包含日期子文件夹的 public/concert 素材目录。');
+ }
 });
 const safe=str=>String(str??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const imageURL = val => {if(!val)return '';try{const u=new URL(val,document.baseURI);return ['https:','http:','file:'].includes(u.protocol)?u.href:''}catch{return ''}};
@@ -34,22 +39,32 @@ const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).form
 const upcoming=r=>r.date>today();
 let galleryLivePhotos=[], albumLivePhotos=[], gallerySlideshows=[], galleryPaused=false, galleryModalOpen=false;
 function releaseLivePhotos(players){for(const player of players)player.destroy();players.length=0}
-function galleryPicture(record,host){
+function galleryPicture(record,host,position){
  const photos=(record.media||[]).filter(item=>item.kind!=='video'&&imageURL(item.image));
  if(photos.length<2){host.append(imgDiv(photos.length?{...record,media:photos}:record,false,true));return}
  const counter=document.createElement('span');counter.className='memory-slide-count';host.append(counter);
- gallerySlideshows.push(window.mountMemorySlideshow({host,count:photos.length,
+ gallerySlideshows.push(window.mountMemorySlideshow({host,count:photos.length,startDelay:position%2*2500,
   createSlide:index=>imgDiv({...record,media:[photos[index]]},false,true),
   isPaused:()=>galleryPaused||galleryModalOpen,
   onChange:index=>{counter.textContent=`${index+1} / ${photos.length}`}
  }));
 }
 function refreshGallerySlideshows(){gallerySlideshows.forEach(slideshow=>slideshow.refresh())}
+function mountLivePhoto(host,record,item,buttonId,options={}){
+ const poster=imageURL(record.poster||record.imageUrl);
+ // Keep the poster outside the slide's image list so it never counts as a decoded HEIC.
+ host.style.setProperty('--live-poster',poster?'url('+JSON.stringify(poster)+')':'none');
+ return window.mountConcertLivePhoto({
+  host,imageSrc:imageURL(item.image),videoSrc:imageURL(item.video),
+  alt:record.artist+' · '+record.title+'现场照片',preview:true,
+  onLocalFilesNeeded:localPhotoAction(buttonId),...options
+ });
+}
 const imgDiv=(r,priority=false,scene=false)=>{
  const el=document.createElement('div');el.className='picture';
  if(scene&&r.media?.[0]?.kind==='live'){
   const item=r.media[0];
-  galleryLivePhotos.push(window.mountConcertLivePhoto({host:el,imageSrc:imageURL(item.image),videoSrc:imageURL(item.video),alt:`${r.artist} · ${r.title}现场照片`,preview:true,onLocalFilesNeeded:localPhotoAction('galleryLocalPhotos')}));
+  galleryLivePhotos.push(mountLivePhoto(el,r,item,'galleryLocalPhotos'));
   return el;
  }
  const src=imageURL(scene?(r.media?.[0]?.image||r.poster||r.imageUrl):(r.poster||r.imageUrl));
@@ -65,35 +80,64 @@ function toast(message,withBrand=false){
  el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2800);
 }
 function stats(){
- const attended=data.filter(r=>!upcoming(r)), sorted=ordered(attended);
- $('statShows').innerHTML=`${pad(attended.length)}<span>场</span>`;
- $('statCities').innerHTML=`${pad(new Set(attended.map(r=>r.city)).size)}<span>座</span>`;
- $('statArtists').innerHTML=`${pad(new Set(attended.map(r=>r.artist)).size)}<span>组</span>`;
- $('statYears').innerHTML=`${pad(new Set(attended.map(year)).size)}<span>年</span>`;
- $('sideYear').textContent=sorted.length?year(sorted[0]):'LIVE';
- $('localSummary').textContent=`${attended.length} 场现场 · ${data.filter(upcoming).length} 场待赴 · ${data.reduce((n,r)=>n+(r.media?.length||0),0)} 张现场照片`;
+ const attended=data.filter(r=>!upcoming(r));
+ $('statShows').textContent=attended.length+' 场演出';
+ $('statCities').textContent=new Set(attended.map(r=>r.city)).size+' 座城市';
+ $('statArtists').textContent=new Set(attended.map(r=>r.artist)).size+' 组音乐人';
+ const summary=[new Set(attended.map(year)).size+' 个演出年份',data.reduce((n,r)=>n+(r.media?.length||0),0)+' 份现场影像'];
+ if(data.length>attended.length)summary.push((data.length-attended.length)+' 场待赴现场');
+ $('localSummary').textContent=summary.join(' · ');
 }
-function filters(){const ys=[...new Set(data.map(year))].sort((a,b)=>b.localeCompare(a));if(activeYear!=='全部'&&!ys.includes(activeYear))activeYear='全部';const box=$('yearFilters');box.replaceChildren();for(const y of ['全部',...ys]){const b=document.createElement('button');b.className='chip'+(activeYear===y?' active':'');b.textContent=y==='全部'?'全部记忆':y+' 年';b.type='button';b.setAttribute('aria-pressed',String(activeYear===y));b.addEventListener('click',()=>{activeYear=y;filters();gallery();});box.append(b)}}
+function filters(){const ys=[...new Set(data.map(year))].sort((a,b)=>b.localeCompare(a));if(activeYear!=='全部'&&!ys.includes(activeYear))activeYear='全部';const box=$('yearFilters');box.replaceChildren();for(const y of ['全部',...ys]){const b=document.createElement('button');b.className='chip'+(activeYear===y?' active':'');b.textContent=y;b.type='button';b.setAttribute('aria-pressed',String(activeYear===y));b.addEventListener('click',()=>{activeYear=y;filters();gallery();});box.append(b)}}
 function filtered(){return ordered(data).filter(r=>(activeYear==='全部'||year(r)===activeYear)&&(!search||[r.artist,r.title,r.city,r.venue,r.date].join(' ').toLocaleLowerCase().includes(search.toLocaleLowerCase())))}
 function gallery(){
  gallerySlideshows.forEach(slideshow=>slideshow.destroy());gallerySlideshows=[];
  releaseLivePhotos(galleryLivePhotos);
+ $('galleryLocalPhotos').hidden=true;
  const box=$('gallery');box.replaceChildren();const rs=filtered();
  if(!rs.length){const empty=document.createElement('div');empty.className='no-result';empty.innerHTML='<strong>这里暂时没有匹配的回忆</strong><span>换个年份或关键词试试看，也可以记录一场新演出。</span>';box.append(empty)}
- rs.forEach(r=>{
+ rs.forEach((r,position)=>{
   const el=document.createElement('article');el.className='memory-card';el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label',`查看${r.artist}${r.title}演出详情`);
   const visual=document.createElement('div');visual.className='memory-visual'+(r.media?.length?'':' poster-only');
-  visual.innerHTML=`<div class="memory-tag">${safe(upcoming(r)?r.city+' · 待赴现场':r.city)}${r.media?.length?' · '+r.media.length+' 张现场':''}</div><div class="memory-arrow" aria-hidden="true">↗</div>`;
   const info=document.createElement('div');info.className='memory-info';
-  info.innerHTML=`<div class="memory-date">${safe(displayDate(r.date))}</div><h3>${safe(r.artist)}</h3><p>${safe(r.title)} <span>·</span> ${safe(r.city)}</p>`;
+  info.innerHTML=`<div class="memory-date">${safe(displayDate(r.date))}</div><h3>${safe(r.artist)}</h3><p>${safe(r.title)} <span>·</span> ${safe(r.city)}${upcoming(r)?' · 待赴现场':''}</p>`;
   const pictureHost=document.createElement('div');visual.prepend(pictureHost);el.append(visual,info);box.append(el);
-  galleryPicture(r,pictureHost);
+  galleryPicture(r,pictureHost,position);
   el.addEventListener('click',()=>showDetail(r.id));
   el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showDetail(r.id)}});
  });
  $('galleryToggle').hidden=!gallerySlideshows.length;
 }
-function timeline(){const list=$('timelineList');list.replaceChildren();const rs=ordered(data);if(!rs.length){list.innerHTML='<p class="timeline-empty">你的时间线还没有演出记录，去记录第一场吧。</p>';return}const groups=new Map();rs.forEach(r=>{let y=year(r);if(!groups.has(y))groups.set(y,[]);groups.get(y).push(r)});for(const [y,items] of groups){const section=document.createElement('div');section.className='timeline-year-block';const h=document.createElement('h3');h.className='timeline-year';h.textContent=y;section.append(h);items.forEach(r=>{const row=document.createElement('button');row.type='button';row.className='timeline-item';row.innerHTML=`<span class="when">${safe(monthDay(r.date))}</span><span><span class="who">${safe(r.artist)} · ${safe(r.title)}${upcoming(r)?' · 待赴现场':''}</span><span class="what" style="display:block">${safe(r.city)}${r.venue?' / '+safe(r.venue):''}</span></span><span class="go" aria-hidden="true">↗</span>`;row.addEventListener('click',()=>showDetail(r.id));section.append(row)});list.append(section)}}
+function timeline(){
+ const list=$('timelineList');list.replaceChildren();
+ if(!data.length){
+  const empty=document.createElement('p');empty.className='timeline-empty';
+  empty.textContent='你的时间线还没有演出记录，去记录第一场吧。';list.append(empty);return;
+ }
+ let lastYear,rows;
+ for(const r of ordered(data)){
+  if(year(r)!==lastYear){
+   lastYear=year(r);
+   const group=document.createElement('section');group.className='timeline-year-block';
+   const heading=document.createElement('h3');heading.className='timeline-year';heading.textContent=lastYear;
+   rows=document.createElement('div');
+   group.append(heading,rows);list.append(group);
+  }
+  const row=document.createElement('button');row.type='button';row.className='timeline-item';
+  row.innerHTML=`<span class="when">${safe(monthDay(r.date))}</span>
+   <span class="timeline-poster" aria-hidden="true"></span>
+   <span><span class="who">${safe(r.artist)} · ${safe(r.title)}${upcoming(r)?' · 待赴现场':''}</span>
+   <span class="what">${safe(r.city)}${r.venue?' / '+safe(r.venue):''}</span></span>
+   <span class="go" aria-hidden="true">↗</span>`;
+  const poster=imageURL(r.poster||r.imageUrl);
+  if(poster){
+   const img=document.createElement('img');img.alt='';img.loading='lazy';
+   img.addEventListener('error',()=>img.remove());img.src=poster;
+   row.querySelector('.timeline-poster').append(img);
+  }
+  row.addEventListener('click',()=>showDetail(r.id));rows.append(row);
+ }
+}
 
 // 轮播仅在可见时自动运行，进度使用 transform 避免逐帧布局。
 const HERO_DURATION=6800;
@@ -229,8 +273,8 @@ $('posterSpace').addEventListener('touchend',e=>{
 document.addEventListener('visibilitychange',()=>heroPause('hidden',document.hidden));
 if('IntersectionObserver' in window){
  const heroObserver=new IntersectionObserver(entries=>{
-  for(const entry of entries)heroPause('offscreen',!entry.isIntersecting);
- });
+  for(const entry of entries)heroPause('offscreen',entry.intersectionRatio<.4);
+ },{threshold:.4});
  heroObserver.observe($('heroCarousel'));
 }
 HERO_REDUCED.addEventListener?.('change',e=>heroPause('reduced',e.matches));
@@ -254,39 +298,95 @@ function syncModals(){
  galleryModalOpen=Boolean(top);refreshGallerySlideshows();
 }
 function openModal(el){focusBeforeModal.set(el,document.activeElement);el.classList.add('show');syncModals();(el.querySelector('input')||el.querySelector('.modal-close'))?.focus()}
-function closeModal(el){if(el.id==='photoModal')releasePhoto();if(el.id==='detailModal'){releaseLivePhotos(albumLivePhotos);$('detailAlbum').replaceChildren()}el.classList.remove('show');syncModals();focusBeforeModal.get(el)?.focus?.()}
-let albumRecord=null, photoIndex=0, activeLivePhoto=null;
+function closeModal(el){
+ if(el.id==='photoModal')releasePhoto();
+ if(el.id==='detailModal'){
+  $('detailImage').replaceChildren();$('detailAlbum').replaceChildren();
+  albumImages=[];albumRecord=null;
+  releaseLivePhotos(albumLivePhotos);
+ }
+ el.classList.remove('show');syncModals();
+ const opener=focusBeforeModal.get(el);
+ focusBeforeModal.delete(el);
+ if(el.id==='photoModal'&&opener?.classList.contains('album-photo')){
+  $('detailAlbum').children[photoIndex]?.focus();
+ }else opener?.focus();
+}
+let albumRecord=null, albumImages=[], photoIndex=0, activeLivePhoto=null;
 function releasePhoto(){
  activeLivePhoto?.destroy();activeLivePhoto=null;
  $('viewerLocalPhotos').hidden=true;
  $('photoMedia').querySelectorAll('video').forEach(video=>{video.pause();video.removeAttribute('src');video.load()});
  $('photoMedia').replaceChildren();$('photoPanelPlayback')?.remove();
 }
+// Borrow the still already loaded by each thumbnail. The thumbnail owns its blob URL.
+function selectDetailImage(index){
+ photoIndex=index;
+ const media=albumRecord.media||[], stage=$('detailImage'), src=albumImages[index];
+ const poster=imageURL(albumRecord.poster||albumRecord.imageUrl);
+ $('detailPoster').hidden=!poster||!src;
+ stage.disabled=!media.length;
+ stage.setAttribute('aria-label',media.length?'放大第 '+(index+1)+' 张现场影像':'演出海报');
+ stage.classList.toggle('is-poster',!src);
+ $('albumCount').textContent=media.length?(index+1)+' / '+media.length:'';
+ const image=stage.querySelector('img');
+ if(!src&&!poster)stage.replaceChildren(imgDiv(albumRecord,true));
+ else if(!image||image.src!==(src||poster)){
+  const next=document.createElement('img');next.alt='';
+  next.addEventListener('error',()=>{
+   if(stage.contains(next))stage.replaceChildren(imgDiv(albumRecord,true));
+  });
+  next.src=src||poster;stage.replaceChildren(next);
+ }
+ Array.from($('detailAlbum').children).forEach((button,i)=>{
+  if(button.matches('button'))button.setAttribute('aria-current',String(i===index));
+ });
+}
+function enlargePhoto(index){
+ if(!albumRecord?.media?.length)return;
+ selectDetailImage(index);renderPhoto();openModal($('photoModal'));
+}
+$('detailImage').addEventListener('click',()=>enlargePhoto(photoIndex));
 function renderConcertDetail(r){
  releaseLivePhotos(albumLivePhotos);
+ albumRecord=r;albumImages=[];
  $('albumLocalPhotos').hidden=true;
+ $('detailPoster').replaceChildren(imgDiv(r,true));
  const facts=$('detailFacts');facts.replaceChildren();
- for(const [label,value] of [['状态',upcoming(r)?'待赴现场':'已看现场'],['座位',r.seat||'未记录'],['票价',r.price?'¥ '+r.price:'未记录'],['日期',displayDate(r.date)]]){
+ for(const [label,value] of [['状态',upcoming(r)?'待赴现场':'已看现场'],['座位',r.seat||'未记录'],['票价',r.price?'¥ '+r.price:'未记录']]){
   const item=document.createElement('div'), dt=document.createElement('dt'), dd=document.createElement('dd');
   dt.textContent=label;dd.textContent=value;item.append(dt,dd);facts.append(item);
  }
  const media=r.media||[], album=$('detailAlbum');album.replaceChildren();
- $('albumCount').textContent=media.length?`${media.length} 份现场记忆`:'';
- $('albumHelp').textContent=media.some(m=>m.kind==='live')?'放大照片后，悬停或按住 LIVE 图标播放。':media.length?'点击照片放大。':'';
- if(!media.length){const empty=document.createElement('p');empty.className='album-empty';empty.textContent=upcoming(r)?'等到那一晚，把新的现场带回来。':'这一晚的照片，等你慢慢收藏。';album.append(empty);return}
+ $('albumHelp').textContent=media.some(m=>m.kind==='live')?'放大后，悬停或按住 LIVE 图标播放。':'';
+ if(!media.length){
+  const empty=document.createElement('p');empty.className='album-empty';
+  empty.textContent=upcoming(r)?'待赴现场':'暂无现场影像';album.append(empty);
+ }
  media.forEach((item,index)=>{
   const button=document.createElement('button');button.type='button';button.className='album-photo';
   button.setAttribute('aria-label',`查看第 ${index+1} 张现场${item.kind==='live'?' Live Photo':item.kind==='video'?'视频':'照片'}`);
+  const loaded=src=>{
+   if(!album.contains(button))return;
+   albumImages[index]=src;
+   if(index===photoIndex)selectDetailImage(index);
+  };
   if(item.kind==='live'){
    const preview=document.createElement('div');preview.className='album-live-preview';button.append(preview);
-   albumLivePhotos.push(window.mountConcertLivePhoto({host:preview,imageSrc:imageURL(item.image),videoSrc:imageURL(item.video),alt:`${r.artist}现场 ${index+1}`,preview:true,onLocalFilesNeeded:localPhotoAction('albumLocalPhotos')}));
-  }else{
-   const img=document.createElement('img');img.src=imageURL(item.image||r.poster);img.alt=`${r.artist} ${displayDate(r.date)} 现场 ${index+1}`;img.loading='lazy';
-   img.addEventListener('error',()=>{img.remove();button.textContent='照片暂时无法显示'});button.append(img);
+   albumLivePhotos.push(mountLivePhoto(preview,r,item,'albumLocalPhotos',{onImageReady:loaded}));
+  }else if(item.image||r.poster){
+   const img=document.createElement('img');img.alt='';img.loading='lazy';
+   img.addEventListener('load',()=>{if(item.image)loaded(img.src)});
+   img.addEventListener('error',()=>{img.remove();button.append('照片暂时无法显示')});
+   img.src=imageURL(item.image||r.poster);button.append(img);
   }
   if(item.video){const badge=document.createElement('span');badge.className='media-badge';badge.textContent=item.kind==='live'?'◉ LIVE':'▶ 视频';button.append(badge)}
-  button.addEventListener('click',()=>{albumRecord=r;photoIndex=index;renderPhoto();openModal($('photoModal'))});album.append(button);
+  // A stationary pointer over the closed viewer must not reset the selected photo.
+  button.addEventListener('pointermove',()=>{if(photoIndex!==index)selectDetailImage(index)});
+  button.addEventListener('focus',()=>selectDetailImage(index));
+  button.addEventListener('click',()=>enlargePhoto(index));album.append(button);
  });
+ selectDetailImage(0);
 }
 function renderPhoto(){
  releasePhoto();
@@ -295,8 +395,8 @@ function renderPhoto(){
  $('photoStatus').textContent='';$('photoPrev').disabled=$('photoNext').disabled=media.length<2;
  if(item.kind==='live'){
   $('photoStatus').textContent='正在读取原始 HEIC 照片…';
-  activeLivePhoto=window.mountConcertLivePhoto({host:box,imageSrc:imageURL(item.image),videoSrc:imageURL(item.video),alt:`${albumRecord.artist}实况照片 ${photoIndex+1}`,
-   onLocalFilesNeeded:localPhotoAction('viewerLocalPhotos'),
+  activeLivePhoto=mountLivePhoto(box,albumRecord,item,'viewerLocalPhotos',{
+   preview:false,alt:albumRecord.artist+'实况照片',
    onStatus:message=>{$('photoStatus').textContent=message}
   });
   return;
@@ -320,11 +420,27 @@ function renderPhoto(){
  video.addEventListener('error',()=>{failed=true;video.hidden=true;img.hidden=false;play.disabled=true;$('photoStatus').textContent='当前浏览器无法播放这段视频，仍可查看静态照片。'});
  $('photoStatus').before(play);
 }
-function movePhoto(offset){if(!albumRecord)return;photoIndex=(photoIndex+offset+albumRecord.media.length)%albumRecord.media.length;renderPhoto()}
+function movePhoto(offset){
+ const length=albumRecord?.media?.length;
+ if(!length)return;
+ selectDetailImage((photoIndex+offset+length)%length);
+ if(topModal()===$('photoModal'))renderPhoto();
+ else if(document.activeElement.classList.contains('album-photo'))$('detailAlbum').children[photoIndex].focus();
+}
 $('closePhoto').addEventListener('click',()=>closeModal($('photoModal')));
 $('photoPrev').addEventListener('click',()=>movePhoto(-1));
 $('photoNext').addEventListener('click',()=>movePhoto(1));
-function showDetail(id){const r=data.find(r=>r.id===id);if(!r)return;currentDetail=id;$('detailImage').replaceChildren(imgDiv(r,true));$('detailDate').textContent=displayDate(r.date)+' · '+r.city;$('detailTitle').textContent=r.artist+' · '+r.title;$('detailSub').textContent=r.venue||r.city;$('detailNote').textContent=r.note||'';renderConcertDetail(r);openModal($('detailModal'))}
+function showDetail(id){
+ const r=data.find(r=>r.id===id);if(!r)return;
+ currentDetail=id;
+ $('detailDate').textContent=[displayDate(r.date),r.city].filter(Boolean).join('　');
+ $('detailTitle').textContent=r.title;
+ $('detailTitle').classList.toggle('long-title',Array.from(r.title).length>=9);
+ $('detailSub').textContent=[r.artist,r.venue].filter(Boolean).join('　');
+ $('detailNote').textContent=r.note||'';
+ renderConcertDetail(r);openModal($('detailModal'));
+ $('detailModal').querySelector('.detail-body').scrollTop=0;
+}
 function openAdd(){$('addForm').reset();openModal($('addModal'))}
 $('addRecord').addEventListener('click',openAdd);
 for(const id of ['closeAdd','cancelAdd'])$(id).addEventListener('click',()=>closeModal($('addModal')));
@@ -333,7 +449,7 @@ for(const id of ['addModal','detailModal','photoModal'])$(id).addEventListener('
 document.addEventListener('keydown',e=>{
  const modal=topModal();if(!modal){if(e.key==='Escape'&&$('navigation').classList.contains('show')){$('navigation').classList.remove('show');$('menuBtn').setAttribute('aria-expanded','false');$('menuBtn').focus()}return;}
  if(e.key==='Escape'){e.preventDefault();closeModal(modal);return}
- if(modal.id==='photoModal'&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();movePhoto(e.key==='ArrowLeft'?-1:1)}
+ if((modal.id==='photoModal'||modal.id==='detailModal')&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();movePhoto(e.key==='ArrowLeft'?-1:1)}
  if(e.key==='Tab'){
   const elements=[...modal.querySelectorAll('button:not(:disabled),input,textarea,a[href],video[controls]')].filter(el=>el.getClientRects().length);
   const first=elements[0],last=elements.at(-1);
@@ -346,7 +462,7 @@ $('deleteRecord').addEventListener('click',()=>{if(!currentDetail)return;if(!con
 $('searchInput').addEventListener('input',e=>{search=e.target.value.trim();gallery()});
 $('galleryToggle').addEventListener('click',()=>{
  galleryPaused=!galleryPaused;
- $('galleryToggle').textContent=galleryPaused?'继续照片轮播':'暂停照片轮播';
+ $('galleryToggle').textContent=galleryPaused?'继续轮播':'暂停轮播';
  $('galleryToggle').setAttribute('aria-pressed',String(galleryPaused));
  refreshGallerySlideshows();
 });

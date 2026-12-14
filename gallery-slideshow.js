@@ -1,17 +1,18 @@
 /* Photo-only fades; Live Photo decoding stays in the existing preview adapter. */
 (() => {
  'use strict';
- window.mountMemorySlideshow=({host,count,createSlide,isPaused=()=>false,onChange=()=>{}})=>{
+ window.mountMemorySlideshow=({host,count,createSlide,startDelay=0,isPaused=()=>false,onChange=()=>{}})=>{
   const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
   const events=new AbortController(), slides=new Map();
   let current=0, timer=null, visible=!('IntersectionObserver' in window), disposed=false;
   const running=()=>!disposed&&visible&&!document.hidden&&!motion.matches&&!isPaused();
   const stop=()=>{clearTimeout(timer);timer=null};
-  const schedule=()=>{
+  // Offset neighboring cards on entry, then keep the five-second cadence.
+  const schedule=(delay=startDelay)=>{
    stop();
    if(count>1&&running()){
     ensure((current+1)%count);
-    timer=setTimeout(advance,5000);
+    timer=setTimeout(advance,5000+delay);
    }
   };
   function ensure(index){
@@ -40,14 +41,14 @@
     slides.get(current).layer.classList.remove('is-active');
     slide.layer.classList.add('is-active');current=next;onChange(current);break;
    }
-   schedule();
+   schedule(0);
   }
   host.classList.add('memory-slideshow');host.setAttribute('aria-hidden','true');
   ensure(0);onChange(0);
   const card=host.closest('.memory-card');
   const listen=(target,type,handler)=>target.addEventListener(type,handler,{signal:events.signal});
-  listen(document,'visibilitychange',schedule);
-  listen(motion,'change',schedule);
+  listen(document,'visibilitychange',()=>schedule());
+  listen(motion,'change',()=>schedule());
   let observer;
   if('IntersectionObserver' in window){
    observer=new IntersectionObserver(entries=>{visible=entries.some(entry=>entry.isIntersecting);schedule()});
